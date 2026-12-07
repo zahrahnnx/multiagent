@@ -14,6 +14,9 @@ data/*.json
 output/
 !output/.gitkeep
 
+# Agent sandbox - scratch workspace, has its own git repo
+testbed/
+
 # UI screenshots (contain local filesystem paths)
 scripts/*.png
 
