@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Team - AI Agent Dashboard</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>&#128101;</text></svg>">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">MT</span>
+    <div>
+      <h1>My Team</h1>
+      <p class="brand-sub">Local AI agent team management</p>
+    </div>
+  </div>
+
+  <div class="topbar-right">
+    <div class="workspace-chip" id="workspace-chip" title="The folder all employees work inside">
+      <span class="ws-label">Workspace</span>
+      <span class="ws-value" id="workspace-name">none selected</span>
+    </div>
+    <span class="conn" id="connection" data-state="connecting">Connecting</span>
+  </div>
+</header>
+
+<div id="banners"></div>
+
+<nav class="tabs" id="tabs">
+  <button class="tab is-active" data-view="team">Team</button>
+  <button class="tab" data-view="chain">Chain Mode</button>
+  <button class="tab" data-view="manager">Manager Mode</button>
+  <button class="tab" data-view="discussion">Discussion Mode</button>
+  <button class="tab" data-view="room">Collaboration Room</button>
+  <button class="tab" data-view="git">Git &amp; Pull Requests</button>
+  <button class="tab" data-view="settings">Settings</button>
+</nav>
+
+<main>
+
+  <!-- ================= TEAM ================= -->
+  <section class="view is-active" data-view="team">
+    <div class="view-head">
+      <div>
+        <h2>Your Team</h2>
+        <p class="hint">Each employee is one AI agent with its own provider, model and role.</p>
+      </div>
+      <button class="btn btn-primary" id="btn-add-employee">+ Add New Employee</button>
+    </div>
+    <div class="employee-grid" id="employee-grid"></div>
+    <div class="empty" id="team-empty" hidden>
+      <h3>No employees yet</h3>
+      <p>Click <strong>Add New Employee</strong> to hire your first AI agent.</p>
+    </div>
+  </section>
+
+  <!-- ================= CHAIN ================= -->
+  <section class="view" data-view="chain">
+    <div class="view-head">
+      <div>
+        <h2>Chain Mode</h2>
+        <p class="hint">A fixed sequence of tasks. Each employee's output is passed automatically to the next one.</p>
+      </div>
+      <div class="head-actions">
+        <select id="chain-saved" class="input"><option value="">Load a saved chain...</option></select>
+        <button class="btn" id="btn-chain-save">Save this chain</button>
+        <button class="btn" id="btn-chain-add-step">+ Add step</button>
+        <button class="btn btn-primary" id="btn-chain-run">Run chain</button>
+      </div>
+    </div>
+    <div id="chain-steps" class="steps"></div>
+    <p class="hint" id="chain-hint"></p>
+  </section>
+
+  <!-- ================= MANAGER ================= -->
+  <section class="view" data-view="manager">
+    <div class="view-head">
+      <div>
+        <h2>Manager Mode</h2>
+        <p class="hint">Give one objective. The Team Manager decides who works next, one step at a time.</p>
+      </div>
+      <button class="btn btn-primary" id="btn-manager-run">Start</button>
+    </div>
+    <div class="panel">
+      <div class="field">
+        <label for="manager-employee">Team Manager</label>
+        <select id="manager-employee" class="input"></select>
+        <p class="hint">This employee coordinates; it will not perform the tasks itself.</p>
+      </div>
+      <div class="field">
+        <label for="manager-objective">Objective</label>
+        <textarea id="manager-objective" class="input" rows="4"
+          placeholder="Example: Produce a short blog post about learning Python, with five title options."></textarea>
+      </div>
+      <div class="field field-narrow">
+        <label for="manager-max-steps">Maximum steps</label>
+        <input type="number" id="manager-max-steps" class="input" min="1" max="20" value="6">
+        <p class="hint">A hard safety limit. The run always stops here, so it can never loop forever.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= DISCUSSION ================= -->
+  <section class="view" data-view="discussion">
+    <div class="view-head">
+      <div>
+        <h2>Discussion Mode</h2>
+        <p class="hint">Two employees debate a topic, taking turns. Each one sees the whole conversation so far.</p>
+      </div>
+      <button class="btn btn-primary" id="btn-discussion-run">Start discussion</button>
+    </div>
+    <div class="panel">
+      <div class="field">
+        <label for="discussion-topic">Topic</label>
+        <textarea id="discussion-topic" class="input" rows="2"
+          placeholder="Example: Should a beginner YouTuber start with educational or entertainment videos?"></textarea>
+      </div>
+      <div class="two-col">
+        <div class="field">
+          <label for="discussion-a">Employee 1 (shown on the left)</label>
+          <select id="discussion-a" class="input"></select>
+          <label for="discussion-stance-a" class="sub">Their viewpoint</label>
+          <input id="discussion-stance-a" class="input" placeholder="e.g. Support educational content">
+        </div>
+        <div class="field">
+          <label for="discussion-b">Employee 2 (shown on the right)</label>
+          <select id="discussion-b" class="input"></select>
+          <label for="discussion-stance-b" class="sub">Their viewpoint</label>
+          <input id="discussion-stance-b" class="input" placeholder="e.g. Support entertainment content">
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="field field-narrow">
+          <label for="discussion-rounds">Rounds</label>
+          <input type="number" id="discussion-rounds" class="input" min="1" max="6" value="3">
+          <p class="hint">One round = both employees speak once. Maximum 6.</p>
+        </div>
+        <div class="field">
+          <label for="discussion-summarizer">Who writes the final summary?</label>
+          <select id="discussion-summarizer" class="input"></select>
+          <p class="hint">Can be a third employee, or one of the two debaters.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ROOM ================= -->
+  <section class="view" data-view="room">
+    <div class="view-head">
+      <div>
+        <h2>Collaboration Room</h2>
+        <p class="hint" id="room-mode-hint">Every message between your employees, live.</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-danger" id="btn-stop">Stop Execution</button>
+        <button class="btn" id="btn-clear-room">Clear History</button>
+      </div>
+    </div>
+    <div class="run-strip" id="run-strip" hidden></div>
+    <div class="room" id="room"></div>
+    <div class="empty" id="room-empty">
+      <h3>Nothing here yet</h3>
+      <p>Run a chain, a manager objective or a discussion and the conversation appears here as it happens.</p>
+    </div>
+  </section>
+
+  <!-- ================= GIT ================= -->
+  <section class="view" data-view="git">
+    <div class="view-head">
+      <div>
+        <h2>Git &amp; Pull Requests</h2>
+        <p class="hint">Read-only. This dashboard never merges, pushes or changes a branch.</p>
+      </div>
+      <button class="btn" id="btn-git-refresh">Refresh</button>
+    </div>
+
+    <div class="subtabs" id="git-subtabs">
+      <button class="subtab is-active" data-git="overview">Overview</button>
+      <button class="subtab" data-git="commits">Commits</button>
+      <button class="subtab" data-git="changes">Changed files &amp; diff</button>
+      <button class="subtab" data-git="pr">Pull Requests</button>
+      <button class="subtab" data-git="review">AI Review</button>
+    </div>
+
+    <div class="git-pane is-active" data-git="overview" id="git-overview"></div>
+    <div class="git-pane" data-git="commits" id="git-commits"></div>
+    <div class="git-pane" data-git="changes" id="git-changes"></div>
+    <div class="git-pane" data-git="pr" id="git-pr"></div>
+    <div class="git-pane" data-git="review" id="git-review"></div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section class="view" data-view="settings">
+    <div class="view-head">
+      <div>
+        <h2>Settings</h2>
+        <p class="hint">Providers, workspaces and safety limits.</p>
+      </div>
+      <button class="btn" id="btn-redetect">Re-scan for installed tools</button>
+    </div>
+    <div id="settings-body"></div>
+  </section>
+
+</main>
+
+<!-- ================= MODAL ================= -->
+<div class="modal-backdrop" id="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head">
+      <h3 id="modal-title">Add New Employee</h3>
+      <button class="btn-icon" id="modal-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

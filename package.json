@@ -1,0 +1,20 @@
+{
+  "name": "my-team",
+  "version": "1.0.0",
+  "private": true,
+  "description": "My Team - a local dashboard for managing and orchestrating AI agents as a team.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

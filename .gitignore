@@ -1,0 +1,25 @@
+# Secrets - NEVER commit this file
+.env
+.env.local
+.env.*.local
+
+# Dependencies
+node_modules/
+
+# Runtime data (employee profiles, history, settings)
+data/*.json
+!data/.gitkeep
+
+# Generated images copied out of Codex
+output/
+!output/.gitkeep
+
+# UI screenshots (contain local filesystem paths)
+scripts/*.png
+
+# Logs / OS noise
+*.log
+npm-debug.log*
+Thumbs.db
+Desktop.ini
+.DS_Store
