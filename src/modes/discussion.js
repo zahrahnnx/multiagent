@@ -130,7 +130,9 @@ export async function runDiscussion({
           {
             role: 'system',
             content:
-              `You are "${speaker.name}", role: ${speaker.role}. You are in a debate about: ${topic}. ` +
+              `You are "${speaker.name}", role: ${speaker.role}. ` +
+              (speaker.description ? `About you: ${speaker.description} ` : '') +
+              `You are in a debate about: ${topic}. ` +
               `Your position: ${stance || 'the most defensible one'}. ` +
               `Reply in under 120 words, plain prose, directly answering the previous speaker.`,
           },

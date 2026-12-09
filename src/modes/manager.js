@@ -157,6 +157,7 @@ function describeTeam(team) {
       (e, i) =>
         `${i + 1}. Name: ${e.name}\n` +
         `   Role: ${e.role}\n` +
+        (e.description ? `   About: ${e.description}\n` : '') +
         `   Powered by: ${e.providerLabel} (model: ${e.model})\n` +
         `   Can generate images: ${e.canGenerateImages ? 'yes, using its own built-in image tool' : 'no'}`,
     )
@@ -368,6 +369,7 @@ export async function runManager({ managerId, objective, maxSteps }) {
             role: 'system',
             content:
               `You are "${worker.name}", an AI employee whose role is ${worker.role}. ` +
+              (worker.description ? `About you: ${worker.description} ` : '') +
               `Your manager ${manager.name} has assigned you a task. Reply with the finished work only.`,
           },
           ...history.slice(-2).map((h) => ({

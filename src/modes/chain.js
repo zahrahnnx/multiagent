@@ -124,6 +124,7 @@ export async function runChain({ steps }) {
           role: 'system',
           content:
             `You are "${employee.name}", an AI employee whose role is ${employee.role}. ` +
+            (employee.description ? `About you: ${employee.description} ` : '') +
             `You are step ${stepNumber} of ${steps.length} in a team workflow. ` +
             `Reply with your finished work only.`,
         },

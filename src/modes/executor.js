@@ -50,6 +50,10 @@ export async function runStep({
   stepLabel = 'step',
   expectImages = false,
   role = 'response',
+  // Extra metadata stored on the resulting message. A code review uses this to
+  // record WHICH pull request or branch it read, so two reviews of different
+  // changes can never be mistaken for two opinions on the same one.
+  meta: extraMeta = {},
 }) {
   if (bus.isStopRequested()) {
     throw new Error('Execution was stopped before this step started.');
@@ -81,6 +85,7 @@ export async function runStep({
       model: employee.model,
       employeeRole: employee.role,
       stepLabel,
+      ...extraMeta,
     },
   });
 
@@ -111,14 +116,14 @@ export async function runStep({
       durationMs,
     });
 
-    // Keep the stored copy complete, in case the browser missed a chunk.
-    const stored = bus.getMessages().find((m) => m.id === placeholder.id);
-    if (stored) {
-      stored.text = result.text;
-      stored.images = result.images ?? [];
-      stored.status = 'completed';
-      stored.meta.durationMs = durationMs;
-    }
+    // Keep the stored copy complete, in case the browser missed a chunk, and
+    // write it to disk now so the result survives a restart.
+    await bus.finalizeMessage(placeholder.id, {
+      text: result.text,
+      images: result.images ?? [],
+      status: 'completed',
+      meta: { durationMs },
+    });
 
     await bus.setEmployeeStatus(employee.id, bus.STATUS.COMPLETED, { currentTask: null });
 
@@ -151,12 +156,10 @@ export async function runStep({
       status: 'error',
       error: message,
     });
-    const stored = bus.getMessages().find((m) => m.id === placeholder.id);
-    if (stored) {
-      stored.status = 'error';
-      stored.meta.error = message;
-      if (!stored.text) stored.text = '';
-    }
+    await bus.finalizeMessage(placeholder.id, {
+      status: 'error',
+      meta: { error: message },
+    });
 
     await bus.setEmployeeStatus(employee.id, bus.STATUS.ERROR, {
       error: message,
@@ -189,8 +192,13 @@ export function composePrompt({ employee, instruction, context = [], extra = '' 
   parts.push(
     `You are "${employee.name}", working as part of a team of AI employees.`,
     `Your assigned role is: ${employee.role}.`,
-    '',
   );
+
+  // The description is how the person who hired this employee described them -
+  // their style and their strengths. It belongs in every prompt, not just the
+  // role, or an employee hired to "write short, factual copy" would not.
+  if (employee.description) parts.push(`About you: ${employee.description}`);
+  parts.push('');
 
   if (context.length > 0) {
     parts.push('--- CONTEXT FROM YOUR TEAMMATES ---');

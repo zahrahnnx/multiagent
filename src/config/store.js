@@ -63,10 +63,27 @@ const DEFAULTS = {
       defaultRounds: 3,
       maxRounds: 6,
     },
+    room: {
+      // When you press "Clear all", the rooms on screen are emptied but the
+      // history file is kept - so instead of deleting anything we remember
+      // when you cleared, and refuse to restore anything older. Null means
+      // nothing has been cleared, so the whole history comes back.
+      clearedAt: null,
+    },
     activeWorkspaceId: null,
     // Folders the user has explicitly approved for this session, beyond the
     // active workspace. Starts empty every time the app is installed.
     extraAllowedPaths: [],
+    // The Git & Pull Requests panel picks its own repository, independently of
+    // which workspace the employees are working in. One repository at a time.
+    // `repoPath: null` means "use the active workspace", which is how the panel
+    // behaved before it had its own picker.
+    git: {
+      repoPath: null,
+      // Previously selected repositories, most recent first, so switching
+      // between projects is one click.
+      recent: [],
+    },
   },
   employees: [],
   workflows: [],

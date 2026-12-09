@@ -20,7 +20,16 @@ testbed/
 # UI screenshots (contain local filesystem paths)
 scripts/*.png
 
-# Logs / OS noise
+# Local Claude Code settings (machine-specific paths)
+.claude/settings.local.json
+
+# Logs - keep the folder, ignore its contents.
+# "logs/*" rather than "logs/": a rotated backup is myteam.log.1, which "*.log"
+# does not match, and ignoring the folder itself would block the .gitkeep below.
+logs/*
+!logs/.gitkeep
+
+# OS noise
 *.log
 npm-debug.log*
 Thumbs.db

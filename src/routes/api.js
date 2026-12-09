@@ -13,13 +13,17 @@ import * as bus from '../services/bus.js';
 import * as detect from '../services/detect.js';
 import * as workspace from '../services/workspace.js';
 import * as git from '../services/git.js';
+import * as accounts from '../services/accounts.js';
 import * as images from '../services/images.js';
+import { getLogger } from '../services/logger.js';
 import { runChain } from '../modes/chain.js';
 import { runManager } from '../modes/manager.js';
 import { runDiscussion } from '../modes/discussion.js';
 import { runStep, getEmployee, composePrompt } from '../modes/executor.js';
 
 export const router = express.Router();
+
+const log = getLogger('api');
 
 /** Wrap an async handler so thrown errors become clean JSON responses. */
 const wrap = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -97,7 +101,7 @@ router.get('/employees', wrap(async (req, res) => {
 }));
 
 router.post('/employees', wrap(async (req, res) => {
-  const { name, role, provider, model } = req.body ?? {};
+  const { name, role, description, provider, model } = req.body ?? {};
 
   if (!name || !String(name).trim()) {
     throw Object.assign(new Error('Please enter a name for the employee.'), { statusCode: 400 });
@@ -125,6 +129,9 @@ router.post('/employees', wrap(async (req, res) => {
     id: randomUUID(),
     name: String(name).trim(),
     role: String(role).trim(),
+    // Optional: a sentence or two about how this employee works, added to
+    // their instructions on every task.
+    description: String(description ?? '').trim(),
     provider,
     model: String(model).trim(),
     status: bus.STATUS.IDLE,
@@ -140,7 +147,7 @@ router.post('/employees', wrap(async (req, res) => {
 }));
 
 router.patch('/employees/:id', wrap(async (req, res) => {
-  const { name, role, provider, model } = req.body ?? {};
+  const { name, role, description, provider, model } = req.body ?? {};
   if (provider) providers.getProvider(provider);
 
   const employees = await store.get('employees');
@@ -157,6 +164,9 @@ router.patch('/employees/:id', wrap(async (req, res) => {
     const target = list.find((e) => e.id === req.params.id);
     if (name) target.name = String(name).trim();
     if (role) target.role = String(role).trim();
+    // Unlike the others, an empty description is a real value: it is how you
+    // clear one you no longer want.
+    if (description !== undefined) target.description = String(description).trim();
     if (provider) target.provider = provider;
     if (model) target.model = String(model).trim();
     target.updatedAt = new Date().toISOString();
@@ -292,7 +302,7 @@ router.get('/messages', wrap(async (req, res) => {
 }));
 
 router.delete('/messages', wrap(async (req, res) => {
-  bus.clearMessages();
+  await bus.clearMessages();
   res.json({ cleared: true });
 }));
 
@@ -417,7 +427,35 @@ router.delete('/workflows/:id', wrap(async (req, res) => {
 
 // ===========================================================================
 // Git and Pull Requests (read-only)
+//
+// This section inspects ONE repository at a time, chosen here rather than
+// inherited from the active workspace, so you can look at any project on disk.
 // ===========================================================================
+
+/** Which repository the panel is pointed at, plus the recently used list. */
+router.get('/git/repo', wrap(async (req, res) => {
+  res.json(await git.getRepoSelection());
+}));
+
+/** Point the panel at a repository folder. */
+router.post('/git/repo', wrap(async (req, res) => {
+  res.json(await git.selectRepo(req.body?.path));
+}));
+
+/** Go back to following the active workspace. */
+router.delete('/git/repo', wrap(async (req, res) => {
+  res.json(await git.followWorkspace());
+}));
+
+/** Drop one entry from the recently used list. */
+router.delete('/git/repo/recent', wrap(async (req, res) => {
+  res.json(await git.forgetRecentRepo(req.body?.path ?? req.query.path));
+}));
+
+/** Find the Git repositories sitting inside a parent folder. */
+router.post('/git/repo/scan', wrap(async (req, res) => {
+  res.json(await git.scanForRepos(req.body?.path));
+}));
 
 router.get('/git/info', wrap(async (req, res) => {
   res.json(await git.getRepoInfo());
@@ -451,8 +489,49 @@ router.get('/git/gh-status', wrap(async (req, res) => {
   res.json(await git.ghStatus());
 }));
 
+/**
+ * Which Claude account the Claude Code employees are using. Read-only, and it
+ * never touches the credentials file - only the profile.
+ */
+router.get('/accounts/claude', wrap(async (req, res) => {
+  res.json(await accounts.getClaudeAccount());
+}));
+
+/**
+ * Sign in to GitHub with a personal access token.
+ *
+ * The token is handed to the GitHub CLI, which stores it in the operating
+ * system's credential store. It is never saved in this app's settings, never
+ * logged, and the response contains only the resulting status - never the
+ * token itself.
+ */
+router.post('/git/gh-login', wrap(async (req, res) => {
+  const status = await git.ghSignIn(req.body?.token);
+  // Drop our reference as soon as the CLI has it.
+  if (req.body) req.body.token = undefined;
+  res.json(status);
+}));
+
+/** Sign out, removing the stored GitHub credentials from this machine. */
+router.post('/git/gh-logout', wrap(async (req, res) => {
+  res.json(await git.ghSignOut());
+}));
+
+/**
+ * One page of pull requests. GitHub does the paging, the filtering and the
+ * searching, so opening this tab costs the same on a repository with 50 pull
+ * requests as on one with 5,000.
+ */
 router.get('/git/pulls', wrap(async (req, res) => {
-  res.json(await git.listPullRequests({ state: req.query.state, limit: req.query.limit }));
+  res.json(await git.listPullRequests({
+    state: req.query.state,
+    search: req.query.search ?? '',
+    perPage: req.query.perPage,
+    after: req.query.after || null,
+    // The totals only change when you switch repository, so the browser asks
+    // for them once and keeps them while paging.
+    withCounts: req.query.withCounts === 'true',
+  }));
 }));
 
 router.get('/git/pulls/:number', wrap(async (req, res) => {
@@ -480,12 +559,20 @@ router.post('/git/review', wrap(async (req, res) => {
   }
 
   const employee = await getEmployee(employeeId);
-  const cwd = await workspace.resolveWorkingDirectory();
+  // The reviewer runs inside the repository being reviewed, so it can open the
+  // surrounding code rather than judging a diff in isolation.
+  const cwd = await git.resolveRepoPath();
 
   // Gather the material to review.
   let title;
   let diffText;
   let truncated = false;
+  // Identifies exactly what was reviewed. Stored on the resulting message so
+  // the AI Review tab can group several opinions of the SAME change together,
+  // and keep reviews of different changes apart.
+  let subject;
+
+  const repoInfo = await git.getRepoInfo();
 
   if (prNumber) {
     const { pullRequest } = await git.getPullRequest(prNumber);
@@ -493,6 +580,17 @@ router.post('/git/review', wrap(async (req, res) => {
     title = `Pull Request #${pullRequest.number}: ${pullRequest.title}`;
     diffText = diff.diff;
     truncated = diff.truncated;
+    subject = {
+      kind: 'pull-request',
+      key: `pr:${repoInfo.githubRepo?.slug ?? repoInfo.path}#${pullRequest.number}`,
+      label: `#${pullRequest.number} ${pullRequest.title}`,
+      number: pullRequest.number,
+      url: pullRequest.url ?? null,
+      head: pullRequest.headRefName,
+      base: pullRequest.baseRefName,
+      repo: repoInfo.githubRepo?.slug ?? null,
+      repoPath: repoInfo.path,
+    };
   } else {
     const comparison = await git.getLocalBranchComparison(branch);
     const diff = await git.getDiff({
@@ -502,6 +600,17 @@ router.post('/git/review', wrap(async (req, res) => {
     title = comparison.pullRequest.title;
     diffText = diff.diff;
     truncated = diff.truncated;
+    subject = {
+      kind: 'branch',
+      key: `branch:${repoInfo.path}:${comparison.pullRequest.headRefName}..${comparison.pullRequest.baseRefName}`,
+      label: `${comparison.pullRequest.headRefName} into ${comparison.pullRequest.baseRefName}`,
+      number: null,
+      url: null,
+      head: comparison.pullRequest.headRefName,
+      base: comparison.pullRequest.baseRefName,
+      repo: repoInfo.githubRepo?.slug ?? null,
+      repoPath: repoInfo.path,
+    };
   }
 
   if (!diffText?.trim()) {
@@ -513,12 +622,15 @@ router.post('/git/review', wrap(async (req, res) => {
   const task = async () => {
     bus.startRun({ mode: 'review', workspaceId: (await workspace.getActiveWorkspace())?.id ?? null, meta: { title } });
     try {
-      const instruction = [
-        `Review the following code change as an experienced reviewer.`,
-        ``,
-        `WHAT YOU ARE REVIEWING: ${title}`,
-        truncated ? `NOTE: the diff was long and has been cut short. Review what you can see.` : ``,
-        ``,
+      // An employee hired specifically to review - with their own sections,
+      // length limits and house style written into their description - must
+      // not have a different shape imposed on top. Dictating headings here as
+      // well produced reviews in neither format: the employee's brief said one
+      // thing, this said another, and the model split the difference. So the
+      // default shape is a FALLBACK, used only when nobody has briefed them.
+      const hasOwnFormat = Boolean(employee.description?.trim());
+
+      const defaultShape = [
         `Use exactly these headings:`,
         `## Summary - what this change does, in two sentences`,
         `## Correctness - bugs or logic problems, with file and line references`,
@@ -527,6 +639,25 @@ router.post('/git/review', wrap(async (req, res) => {
         `## Recommendation - one of: approve / approve with comments / request changes, and why`,
         ``,
         `Be specific and quote the relevant lines. If you find nothing in a section, say "Nothing found."`,
+      ];
+
+      const ownShape = [
+        `Follow YOUR OWN brief exactly - its sections, its order, and its limits on length.`,
+        `Where your brief sets a word budget or a table, obey it; being thorough is not an`,
+        `excuse to be long. Be specific and cite file:line rather than quoting large blocks.`,
+      ];
+
+      const instruction = [
+        `Review the following code change as an experienced reviewer.`,
+        ``,
+        `WHAT YOU ARE REVIEWING: ${title}`,
+        truncated ? `NOTE: the diff was long and has been cut short. Review what you can see.` : ``,
+        ``,
+        ...(hasOwnFormat ? ownShape : defaultShape),
+        ``,
+        `Markdown is rendered, so headings, tables and lists display properly.`,
+        `In a table, a cell whose entire contents is a single word such as Critical,`,
+        `Blocking, Medium, Low, Untested, Approve or Needs work renders as a coloured badge.`,
         ``,
         `--- THE DIFF ---`,
         diffText,
@@ -536,13 +667,16 @@ router.post('/git/review', wrap(async (req, res) => {
         employee,
         prompt: composePrompt({ employee, instruction }),
         messages: [
-          { role: 'system', content: `You are "${employee.name}", role: ${employee.role}. You write precise, constructive code reviews.` },
+          { role: 'system', content: `You are "${employee.name}", role: ${employee.role}. `
+            + (employee.description ? `About you: ${employee.description} ` : '')
+            + `You write precise, constructive code reviews.` },
           { role: 'user', content: instruction },
         ],
         cwd,
         to: 'You',
         stepLabel: 'code-review',
         role: 'review',
+        meta: { reviewSubject: subject },
       });
       bus.finishRun({ status: 'completed' });
     } catch (err) {
@@ -560,6 +694,11 @@ router.post('/git/review', wrap(async (req, res) => {
 
 router.use((err, req, res, next) => {
   const status = err.statusCode ?? 500;
+  // Every failed request is logged, not just the 500s. A review whose PR could
+  // not be fetched fails with a 400 and returns before any run starts, so until
+  // this line it produced a toast in the browser and no record anywhere - the
+  // reason a failed review left nothing behind to diagnose.
+  log.error(`${status} ${req.method} ${req.originalUrl} - ${err.message}`);
   if (status >= 500) console.error('[api]', err);
   res.status(status).json({
     error: err.message || 'Something went wrong.',

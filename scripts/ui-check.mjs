@@ -3,13 +3,45 @@
  * errors, failed requests, or missing views. This catches front-end mistakes
  * that a syntax check cannot - for example a wrong element id.
  */
-import puppeteer from 'file:///C:/Users/ELA/AppData/Roaming/npm/node_modules/puppeteer/lib/esm/puppeteer/puppeteer.js';
+import { execSync } from 'node:child_process';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const BASE = 'http://127.0.0.1:4318';
+/**
+ * Puppeteer is not a dependency of this project - it is only needed by this one
+ * script, so it is usually installed globally. Try the normal resolution first
+ * and fall back to the global install, rather than hard-coding anyone's path.
+ */
+async function loadPuppeteer() {
+  try {
+    return (await import('puppeteer')).default;
+  } catch { /* not installed locally - try the global root below */ }
+
+  let root;
+  try {
+    root = execSync('npm root -g', { encoding: 'utf8' }).trim();
+  } catch {
+    throw new Error('puppeteer not found. Install it with:  npm install -g puppeteer');
+  }
+  const entry = path.join(root, 'puppeteer', 'lib', 'esm', 'puppeteer', 'puppeteer.js');
+  return (await import(pathToFileURL(entry).href)).default;
+}
+
+const puppeteer = await loadPuppeteer();
+
+const BASE = process.env.UI_CHECK_URL || 'http://127.0.0.1:4318';
 const errors = [];
 const failed = [];
 
-const browser = await puppeteer.launch({ headless: 'new', executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--no-sandbox'] });
+// Uses the Chrome already installed on this computer. CHROME_PATH overrides it
+// when Chrome is somewhere puppeteer cannot find on its own.
+const browser = await puppeteer.launch({
+  headless: 'new',
+  args: ['--no-sandbox'],
+  ...(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH }
+    : { channel: 'chrome' }),
+});
 const page = await browser.newPage();
 await page.setViewport({ width: 1500, height: 1000 });
 

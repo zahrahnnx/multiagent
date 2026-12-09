@@ -23,7 +23,13 @@ import { PUBLIC_DIR, OUTPUT_DIR, ROOT } from './config/paths.js';
 import * as store from './config/store.js';
 import * as detect from './services/detect.js';
 import * as bus from './services/bus.js';
+import { attachConsole, closeLog, describeLog, getLogger } from './services/logger.js';
 import { router as apiRouter } from './routes/api.js';
+
+// Before anything prints, so the log file holds the whole session including
+// the startup banner and any failure that happens during boot.
+attachConsole();
+const log = getLogger('server');
 
 const PORT = Number(process.env.PORT) || 4318;
 // Bind to loopback only. The dashboard can run AI tools on your machine, so it
@@ -164,6 +170,10 @@ async function main() {
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
   // Anyone marked "working" in a previous session is not working now.
   await bus.resetAllStatuses();
+  // Bring the previous session's rooms back, so reviews and debates survive a
+  // restart instead of appearing to have been lost.
+  const restored = await bus.restoreMessages();
+  if (restored > 0) console.log(`  Restored ${restored} message(s) from the saved history.`);
 
   // --- Security check: API keys that would bypass your subscription ---------
   const keyWarnings = detect.checkApiKeyEnvironment();
@@ -214,6 +224,11 @@ async function main() {
     console.log('  You can set the exact path yourself in the dashboard under Settings.');
   }
 
+  const logInfo = describeLog();
+  console.log('');
+  console.log(`  Logging to    ${logInfo.file}`);
+  console.log(`                ${Math.round(logInfo.maxBytes / 1024 / 1024)}MB per file, ${logInfo.maxFiles} files kept.`);
+
   server.listen(PORT, HOST, () => {
     console.log('');
     console.log('  =====================================================');
@@ -249,9 +264,10 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     try { bus.stopRun(); } catch { /* nothing running */ }
     clearInterval(heartbeat);
     for (const socket of wss.clients) socket.close(1001, 'Server shutting down');
-    server.close(() => process.exit(0));
+    log.info(`shutting down on ${signal}`);
+    server.close(() => { closeLog(); process.exit(0); });
     // Do not hang forever if a socket refuses to close.
-    setTimeout(() => process.exit(0), 4000).unref();
+    setTimeout(() => { closeLog(); process.exit(0); }, 4000).unref();
   });
 }
 
